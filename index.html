@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Newton III — Simulasi Tabrakan Mobil</title>
+<style>
+  :root {
+    --bg: #10131a;
+    --panel: #171b24;
+    --panel-border: #2a3040;
+    --accent: #ff5a3c;
+    --accent-soft: rgba(255, 90, 60, 0.15);
+    --text: #eef0f4;
+    --text-dim: #9aa1b0;
+    --mono: 'JetBrains Mono', 'Courier New', monospace;
+    --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    font-family: var(--sans);
+    color: var(--text);
+  }
+
+  #scene-container {
+    position: fixed;
+    inset: 0;
+  }
+
+  #scene-container canvas {
+    display: block;
+  }
+
+  /* ---------- HUD (top-left): speed + title ---------- */
+  #hud {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    z-index: 10;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  #title-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+  }
+
+  #title-badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  #speed-panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    min-width: 180px;
+  }
+
+  #speed-value {
+    font-family: var(--mono);
+    font-size: 42px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text);
+  }
+
+  #speed-value span {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-dim);
+    margin-left: 6px;
+  }
+
+  #speed-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+
+  /* ---------- Controls hint (bottom-left) ---------- */
+  #controls-hint {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    z-index: 10;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    font-size: 13px;
+    color: var(--text-dim);
+    pointer-events: none;
+    user-select: none;
+    max-width: 260px;
+    transition: opacity 0.6s ease;
+  }
+
+  #controls-hint .key {
+    display: inline-block;
+    background: #232837;
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    margin: 0 2px;
+  }
+
+  #controls-hint.faded {
+    opacity: 0.35;
+  }
+
+  /* ---------- Crash button ---------- */
+  #crash-button-wrap {
+    position: fixed;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    z-index: 10;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+
+  #crash-button-wrap.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+    pointer-events: auto;
+  }
+
+  #crash-button {
+    background: var(--accent);
+    color: #1a0d08;
+    border: none;
+    border-radius: 999px;
+    padding: 14px 28px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    font-family: var(--sans);
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(255, 90, 60, 0.35);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  #crash-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(255, 90, 60, 0.45);
+  }
+
+  #crash-button:active {
+    transform: translateY(0);
+  }
+
+  /* ---------- Data panel overlay ---------- */
+  #overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgba(8, 9, 13, 0.72);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  #overlay.visible {
+    display: flex;
+  }
+
+  #data-panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    width: 100%;
+    max-width: 620px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 32px 32px 28px;
+    animation: panel-in 0.35s ease;
+  }
+
+  @keyframes panel-in {
+    from { opacity: 0; transform: translateY(18px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  #data-panel h2 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 800;
+  }
+
+  #data-panel .subtitle {
+    color: var(--text-dim);
+    font-size: 13px;
+    margin-bottom: 24px;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .stat-box {
+    background: #12151d;
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+
+  .stat-box .stat-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+
+  .stat-box .stat-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .stat-box .stat-value span {
+    font-size: 13px;
+    color: var(--text-dim);
+    font-weight: 500;
+  }
+
+  .stat-box.wide {
+    grid-column: 1 / -1;
+  }
+
+  .stat-box.force-pair {
+    grid-column: 1 / -1;
+    background: var(--accent-soft);
+    border-color: rgba(255, 90, 60, 0.35);
+  }
+
+  /* ---------- Force diagram ---------- */
+  #force-diagram {
+    background: #12151d;
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 22px;
+  }
+
+  #force-diagram svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .diagram-caption {
+    font-size: 12px;
+    color: var(--text-dim);
+    text-align: center;
+    margin-top: 8px;
+  }
+
+  #explainer {
+    font-size: 14px;
+    line-height: 1.6;
+    color: #d3d7e0;
+    background: #12151d;
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-bottom: 24px;
+  }
+
+  #explainer strong {
+    color: var(--text);
+  }
+
+  #retry-button {
+    width: 100%;
+    background: var(--text);
+    color: #12151d;
+    border: none;
+    border-radius: 10px;
+    padding: 14px;
+    font-size: 15px;
+    font-weight: 700;
+    font-family: var(--sans);
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+
+  #retry-button:hover {
+    opacity: 0.85;
+  }
+
+  /* Scrollbar styling for panel */
+  #data-panel::-webkit-scrollbar {
+    width: 6px;
+  }
+  #data-panel::-webkit-scrollbar-thumb {
+    background: var(--panel-border);
+    border-radius: 3px;
+  }
+
+  @media (max-width: 520px) {
+    #speed-value { font-size: 32px; }
+    .stat-grid { grid-template-columns: 1fr; }
+    #data-panel { padding: 24px 20px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="scene-container"></div>
+
+<div id="hud">
+  <div id="title-badge"><span class="dot"></span>Hukum Newton III — Simulasi Tabrakan</div>
+  <div id="speed-panel">
+    <div id="speed-value">0<span>km/j</span></div>
+    <div id="speed-label">Kecepatan</div>
+  </div>
+</div>
+
+<div id="controls-hint">
+  <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> atau panah untuk mengemudi &nbsp;·&nbsp; jangan tabrak bangunan... atau tabrak saja, biar seru
+</div>
+
+<div id="crash-button-wrap">
+  <button id="crash-button">Lihat Data Tabrakan</button>
+</div>
+
+<div id="overlay">
+  <div id="data-panel">
+    <h2>Data Tabrakan</h2>
+    <div class="subtitle">Dihitung dari kecepatan mobil saat menabrak, menggunakan konsep impuls (F = m·Δv/Δt)</div>
+
+    <div class="stat-grid">
+      <div class="stat-box">
+        <div class="stat-label">Kecepatan Tabrak</div>
+        <div class="stat-value" id="stat-speed">0<span>km/j</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Massa Mobil</div>
+        <div class="stat-value" id="stat-mass">1200<span>kg</span></div>
+      </div>
+      <div class="stat-box wide">
+        <div class="stat-label">Waktu Tumbukan (asumsi)</div>
+        <div class="stat-value" id="stat-time">0.15<span>detik — waktu bodi mobil meredam benturan</span></div>
+      </div>
+      <div class="stat-box force-pair">
+        <div class="stat-label">Gaya Aksi (mobil → bangunan) &nbsp;=&nbsp; Gaya Reaksi (bangunan → mobil)</div>
+        <div class="stat-value" id="stat-force">0<span>N</span></div>
+      </div>
+    </div>
+
+    <div id="force-diagram">
+      <svg viewBox="0 0 560 180" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow-accent" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+            <path d="M0,0 L8,3 L0,6 Z" fill="#ff5a3c" />
+          </marker>
+          <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+            <path d="M0,0 L8,3 L0,6 Z" fill="#5ac8ff" />
+          </marker>
+        </defs>
+
+        <!-- Car block -->
+        <rect x="60" y="70" width="90" height="40" rx="6" fill="#3a4152" stroke="#4a5266" stroke-width="1.5" />
+        <text x="105" y="130" text-anchor="middle" fill="#9aa1b0" font-size="12" font-family="Inter, sans-serif">MOBIL</text>
+
+        <!-- Building block -->
+        <rect x="410" y="40" width="90" height="100" rx="4" fill="#3a4152" stroke="#4a5266" stroke-width="1.5" />
+        <text x="455" y="158" text-anchor="middle" fill="#9aa1b0" font-size="12" font-family="Inter, sans-serif">BANGUNAN</text>
+
+        <!-- Action force: car pushes building (top arrow, red) -->
+        <line x1="160" y1="75" x2="405" y2="75" stroke="#ff5a3c" stroke-width="3" marker-end="url(#arrow-accent)" />
+        <text x="282" y="62" text-anchor="middle" fill="#ff5a3c" font-size="13" font-weight="700" font-family="'JetBrains Mono', monospace">F aksi</text>
+
+        <!-- Reaction force: building pushes car (bottom arrow, blue) -->
+        <line x1="405" y1="105" x2="160" y2="105" stroke="#5ac8ff" stroke-width="3" marker-end="url(#arrow-blue)" />
+        <text x="282" y="122" text-anchor="middle" fill="#5ac8ff" font-size="13" font-weight="700" font-family="'JetBrains Mono', monospace">F reaksi</text>
+      </svg>
+      <div class="diagram-caption">Kedua panah sama panjang — menandakan besar gaya yang sama persis, hanya arahnya berlawanan.</div>
+    </div>
+
+    <div id="explainer">
+      Saat mobil menabrak bangunan, mobil memberi gaya <strong>aksi</strong> ke bangunan. Sesuai Hukum Newton III, bangunan otomatis memberi gaya <strong>reaksi</strong> ke mobil dengan besar yang <strong>sama persis</strong>, tapi arahnya <strong>berlawanan</strong>. Gaya reaksi inilah yang menghentikan mobil secara mendadak dan membuat bodinya rusak — bukan bangunan yang "menang", tapi gayanya memang selalu sepasang dan setara.
+    </div>
+
+    <button id="retry-button">Coba Lagi</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ============================================================
+  // CONFIG
+  // ============================================================
+  const CAR_MASS_KG = 1200;          // realistic small-car mass
+  const COLLISION_TIME_S = 0.15;     // assumed crumple/impact duration
+  const WORLD_HALF_SIZE = 90;        // flat ground extends this far each direction
+  const MAX_SPEED = 0.34;            // world units per frame at full throttle (top speed)
+  const ACCEL = 0.0038;              // how fast speed increases per frame while holding W/↑ (higher = quicker 0-to-max)
+  const DECEL = 0.010;               // how fast speed decreases per frame when no key held or braking (higher = stops quicker)
+  const TURN_SPEED = 0.026;          // max steering rate once fully "wound up"
+  const STEER_RAMP = 0.10;           // how quickly steering ramps toward TURN_SPEED (higher = snappier)
+
+  // ============================================================
+  // SCENE SETUP
+  // ============================================================
+  const container = document.getElementById('scene-container');
+
+  const SKY_HORIZON_COLOR = 0x8ec9f0; // bright light blue near the horizon
+  const SKY_ZENITH_COLOR = 0x1e6fd9;  // deeper clear blue overhead
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(SKY_HORIZON_COLOR);
+  scene.fog = new THREE.Fog(SKY_HORIZON_COLOR, 50, 170);
+
+  const camera = new THREE.PerspectiveCamera(
+    62, window.innerWidth / window.innerHeight, 0.1, 500
+  );
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  // ---------- Procedural gradient sky dome (no image assets) ----------
+  // A large inverted sphere with a vertical color gradient baked in via a
+  // simple vertex/fragment shader, giving a smooth clear-blue midday sky
+  // without any
+  // external texture files.
+  function createSkyDome() {
+    const geo = new THREE.SphereGeometry(400, 32, 20);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        horizonColor: { value: new THREE.Color(SKY_HORIZON_COLOR) },
+        zenithColor: { value: new THREE.Color(SKY_ZENITH_COLOR) },
+        offset: { value: 12 },
+        exponent: { value: 0.7 }
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 horizonColor;
+        uniform vec3 zenithColor;
+        uniform float offset;
+        uniform float exponent;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
+          float t = max(pow(max(h, 0.0), exponent), 0.0);
+          gl_FragColor = vec4(mix(horizonColor, zenithColor, t), 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+      fog: false
+    });
+    return new THREE.Mesh(geo, mat);
+  }
+
+  const skyDome = createSkyDome();
+  scene.add(skyDome);
+
+  // ---------- Lighting (high neutral sun, clear midday feel) ----------
+  const hemi = new THREE.HemisphereLight(0xbfe0ff, 0x3a3f4a, 0.6);
+  scene.add(hemi);
+
+  const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+  sun.position.set(25, 90, 15); // high overhead — midday sun, minimal long shadows
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -100;
+  sun.shadow.camera.right = 100;
+  sun.shadow.camera.top = 100;
+  sun.shadow.camera.bottom = -100;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 200;
+  scene.add(sun);
+
+  const fillLight = new THREE.DirectionalLight(0xdcebff, 0.25);
+  fillLight.position.set(-30, 20, -40);
+  scene.add(fillLight);
+
+  // ============================================================
+  // PROCEDURAL TEXTURES (drawn on <canvas>, no external image files needed)
+  // ============================================================
+
+  // ---------- Asphalt texture for the ground ----------
+  function createAsphaltTexture() {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    // Base asphalt color
+    ctx.fillStyle = '#23293a';
+    ctx.fillRect(0, 0, size, size);
+
+    // Speckle noise to break up the flat color (small dots of varying shade)
+    for (let i = 0; i < 6000; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const shade = Math.random();
+      const gray = Math.floor(30 + shade * 40);
+      ctx.fillStyle = `rgba(${gray + 20}, ${gray + 24}, ${gray + 34}, ${0.15 + shade * 0.25})`;
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+
+    // A few subtle cracks (thin irregular lines)
+    ctx.strokeStyle = 'rgba(10, 12, 18, 0.35)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      let cx = Math.random() * size;
+      let cy = Math.random() * size;
+      ctx.moveTo(cx, cy);
+      for (let j = 0; j < 6; j++) {
+        cx += (Math.random() - 0.5) * 60;
+        cy += (Math.random() - 0.5) * 60;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+
+    // Dashed lane-marking line through the middle of this tile
+    ctx.strokeStyle = 'rgba(224, 220, 200, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.setLineDash([28, 22]);
+    ctx.beginPath();
+    ctx.moveTo(size / 2, 0);
+    ctx.lineTo(size / 2, size);
+    ctx.stroke();
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(WORLD_HALF_SIZE / 4, WORLD_HALF_SIZE / 4);
+    texture.needsUpdate = true;
+    return texture;
+  }
+
+  // ---------- Wall texture for buildings (brick/panel grid, tinted per building) ----------
+  function createWallTexture(baseColorHex) {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    const base = new THREE.Color(baseColorHex);
+    const baseCss = `rgb(${Math.floor(base.r * 255)}, ${Math.floor(base.g * 255)}, ${Math.floor(base.b * 255)})`;
+
+    ctx.fillStyle = baseCss;
+    ctx.fillRect(0, 0, size, size);
+
+    // Panel/brick grid: horizontal rows, alternating brick offset
+    const rowHeight = 24;
+    const brickWidth = 48;
+    const mortar = 3;
+
+    for (let row = 0; row * rowHeight < size; row++) {
+      const y = row * rowHeight;
+      const offset = (row % 2 === 0) ? 0 : brickWidth / 2;
+
+      for (let x = -brickWidth; x < size + brickWidth; x += brickWidth) {
+        const brickX = x + offset;
+
+        // Slight per-brick shade variation for texture depth
+        const variance = (Math.random() - 0.5) * 18;
+        const r = Math.min(255, Math.max(0, base.r * 255 + variance));
+        const g = Math.min(255, Math.max(0, base.g * 255 + variance));
+        const b = Math.min(255, Math.max(0, base.b * 255 + variance));
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillRect(brickX, y, brickWidth - mortar, rowHeight - mortar);
+      }
+    }
+
+    // Mortar lines (darker grid on top for definition)
+    ctx.strokeStyle = 'rgba(10, 10, 14, 0.35)';
+    ctx.lineWidth = mortar;
+    for (let row = 0; row * rowHeight <= size; row++) {
+      const y = row * rowHeight;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
+      ctx.stroke();
+    }
+    for (let row = 0; row * rowHeight < size; row++) {
+      const y = row * rowHeight;
+      const offset = (row % 2 === 0) ? 0 : brickWidth / 2;
+      for (let x = -brickWidth; x < size + brickWidth; x += brickWidth) {
+        const brickX = x + offset;
+        ctx.beginPath();
+        ctx.moveTo(brickX, y);
+        ctx.lineTo(brickX, y + rowHeight);
+        ctx.stroke();
+      }
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.needsUpdate = true;
+    return texture;
+  }
+
+  // ---------- Flat ground ----------
+  const groundGeo = new THREE.PlaneGeometry(WORLD_HALF_SIZE * 2, WORLD_HALF_SIZE * 2);
+  const groundMat = new THREE.MeshStandardMaterial({ map: createAsphaltTexture(), roughness: 0.95, metalness: 0.0 });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Subtle grid overlay for spatial reference
+  const grid = new THREE.GridHelper(WORLD_HALF_SIZE * 2, 36, 0x2d3546, 0x252b3a);
+  grid.position.y = 0.01;
+  scene.add(grid);
+
+  // ============================================================
+  // BUILDINGS (boxes with procedurally textured walls)
+  // ============================================================
+  const buildingColors = [0x546a8f, 0x8f5a5a, 0x5a8f6e, 0x8f7d5a, 0x6e5a8f, 0x5a7d8f];
+  const buildings = []; // { mesh, box3, size }
+
+  function makeBuilding(x, z, w, h, d, colorHex) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+
+    const wallTexture = createWallTexture(colorHex);
+    // Repeat the tile texture based on each face's real-world size so brick
+    // scale looks consistent across differently sized buildings.
+    wallTexture.repeat.set(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 3)));
+
+    const mat = new THREE.MeshStandardMaterial({ map: wallTexture, roughness: 0.85, metalness: 0.05 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, h / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+
+    // roof accent (slightly darker cap) for visual interest
+    const capGeo = new THREE.BoxGeometry(w * 1.02, 0.4, d * 1.02);
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x12151d, roughness: 0.9 });
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.set(x, h + 0.2, z);
+    cap.castShadow = true;
+    scene.add(cap);
+
+    const box3 = new THREE.Box3().setFromObject(mesh);
+    buildings.push({ mesh, box3, w, h, d, x, z });
+  }
+
+  // Scatter a handful of buildings around the flat world, leaving open lanes to drive through
+  const buildingLayout = [
+    [-24, -18, 8, 10, 8],
+    [22, -22, 10, 14, 9],
+    [-30, 20, 9, 8, 12],
+    [28, 24, 11, 16, 8],
+    [0, -40, 14, 12, 8],
+    [-45, 5, 8, 9, 8],
+    [45, -5, 9, 11, 10],
+    [10, 42, 9, 8, 9],
+    [-12, 45, 10, 13, 8],
+    [55, 30, 8, 10, 8]
+  ];
+
+  buildingLayout.forEach((b, i) => {
+    makeBuilding(b[0], b[1], b[2], b[3], b[4], buildingColors[i % buildingColors.length]);
+  });
+
+  // ============================================================
+  // CAR (built from primitives, no external assets)
+  // ============================================================
+  const car = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe0432b, roughness: 0.4, metalness: 0.3 });
+  const bodyGeo = new THREE.BoxGeometry(2.2, 0.6, 4.2);
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.55;
+  body.castShadow = true;
+  car.add(body);
+
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.3, metalness: 0.1 });
+  const cabinGeo = new THREE.BoxGeometry(1.7, 0.55, 2.0);
+  const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+  cabin.position.set(0, 1.12, -0.2);
+  cabin.castShadow = true;
+  car.add(cabin);
+
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.6 });
+  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.35, 18);
+  const wheelOffsets = [
+    [-1.15, 0.42, 1.4], [1.15, 0.42, 1.4],
+    [-1.15, 0.42, -1.4], [1.15, 0.42, -1.4]
+  ];
+  const wheels = wheelOffsets.map(pos => {
+    const w = new THREE.Mesh(wheelGeo, wheelMat);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(pos[0], pos[1], pos[2]);
+    w.castShadow = true;
+    car.add(w);
+    return w;
+  });
+
+  // headlights (small emissive-ish accents, purely cosmetic)
+  const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xfff4d6, emissiveIntensity: 0.6 });
+  const lightGeo = new THREE.BoxGeometry(0.25, 0.15, 0.05);
+  [[-0.75, 0.55, 2.12], [0.75, 0.55, 2.12]].forEach(pos => {
+    const l = new THREE.Mesh(lightGeo, lightMat);
+    l.position.set(pos[0], pos[1], pos[2]);
+    car.add(l);
+  });
+
+  car.position.set(0, 0, 15);
+  scene.add(car);
+
+  // ============================================================
+  // CAMERA RIG (third-person follow)
+  // ============================================================
+  let cameraYawOffset = Math.PI; // camera starts behind the car
+  const cameraTarget = new THREE.Vector3();
+  const desiredCamPos = new THREE.Vector3();
+
+  function updateCamera() {
+    const followDistance = 8.5;
+    const followHeight = 4.2;
+    const backX = Math.sin(car.rotation.y) * followDistance;
+    const backZ = Math.cos(car.rotation.y) * followDistance;
+
+    desiredCamPos.set(
+      car.position.x + backX,
+      car.position.y + followHeight,
+      car.position.z + backZ
+    );
+
+    camera.position.lerp(desiredCamPos, 0.12);
+    cameraTarget.set(car.position.x, car.position.y + 1.1, car.position.z);
+    camera.lookAt(cameraTarget);
+  }
+
+  // ============================================================
+  // INPUT
+  // ============================================================
+  const keys = { forward: false, backward: false, left: false, right: false };
+
+  function setKey(code, isDown) {
+    switch (code) {
+      case 'KeyW': case 'ArrowUp': keys.forward = isDown; break;
+      case 'KeyS': case 'ArrowDown': keys.backward = isDown; break;
+      case 'KeyA': case 'ArrowLeft': keys.left = isDown; break;
+      case 'KeyD': case 'ArrowRight': keys.right = isDown; break;
+    }
+  }
+
+  window.addEventListener('keydown', (e) => {
+    setKey(e.code, true);
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      e.preventDefault();
+    }
+    fadeControlsHint();
+  }, { passive: false });
+
+  window.addEventListener('keyup', (e) => setKey(e.code, false));
+
+  let hintFaded = false;
+  function fadeControlsHint() {
+    if (hintFaded) return;
+    hintFaded = true;
+    document.getElementById('controls-hint').classList.add('faded');
+  }
+
+  // ============================================================
+  // PHYSICS STATE
+  // ============================================================
+  let speed = 0;          // world units per frame, signed (+ forward, - reverse)
+  let currentTurnRate = 0; // smoothed steering rate, ramps toward target instead of snapping
+  let crashed = false;
+  let crashSpeedKmh = 0;
+
+  const speedValueEl = document.getElementById('speed-value');
+  const crashButtonWrap = document.getElementById('crash-button-wrap');
+
+  // Convert internal speed units to a plausible km/h reading.
+  // Whatever MAX_SPEED is set to (see CONFIG block above) always reads as
+  // ~70 km/h at full throttle — the formula scales automatically.
+  function speedToKmh(unitsPerFrame) {
+    return Math.abs(unitsPerFrame) * (70 / MAX_SPEED);
+  }
+
+  function updateCarPhysics() {
+    if (crashed) return;
+
+    if (keys.forward) {
+      speed = Math.min(speed + ACCEL, MAX_SPEED);
+    } else if (keys.backward) {
+      speed = Math.max(speed - ACCEL, -MAX_SPEED * 0.55);
+    } else {
+      // natural deceleration toward 0
+      if (speed > 0) speed = Math.max(speed - DECEL, 0);
+      else if (speed < 0) speed = Math.min(speed + DECEL, 0);
+    }
+
+    // Turning only effective while moving; reverse inverts steering feel.
+    // Steering rate ramps toward its target instead of snapping, so direction
+    // changes feel smooth rather than instant.
+    let targetTurnRate = 0;
+    if (Math.abs(speed) > 0.002) {
+      const turnFactor = speed > 0 ? 1 : -1;
+      if (keys.left) targetTurnRate = TURN_SPEED * turnFactor;
+      else if (keys.right) targetTurnRate = -TURN_SPEED * turnFactor;
+    }
+    currentTurnRate += (targetTurnRate - currentTurnRate) * STEER_RAMP;
+    car.rotation.y += currentTurnRate;
+
+    const dx = -Math.sin(car.rotation.y) * speed;
+    const dz = -Math.cos(car.rotation.y) * speed;
+
+    const nextX = car.position.x + dx;
+    const nextZ = car.position.z + dz;
+
+    // Clamp to flat world bounds so the car can't drive into the fog forever
+    const clampedX = Math.max(-WORLD_HALF_SIZE + 3, Math.min(WORLD_HALF_SIZE - 3, nextX));
+    const clampedZ = Math.max(-WORLD_HALF_SIZE + 3, Math.min(WORLD_HALF_SIZE - 3, nextZ));
+
+    const prevSpeedKmh = speedToKmh(speed);
+
+    car.position.x = clampedX;
+    car.position.z = clampedZ;
+
+    // Wheel spin purely cosmetic
+    wheels.forEach(w => { w.rotation.x -= speed * 1.6; });
+
+    checkCollision(prevSpeedKmh);
+
+    // Update HUD
+    const kmh = Math.round(speedToKmh(speed));
+    speedValueEl.innerHTML = kmh + '<span>km/j</span>';
+  }
+
+  // ---------- Collision detection ----------
+  // The car's true footprint rotates with car.rotation.y, but treating it as
+  // an axis-aligned box (adding full width+length to both axes) made the
+  // effective hitbox much larger than the visible car whenever it faced a
+  // diagonal direction. Instead, we treat the car as a small circle around
+  // its center and measure the distance to the closest point on each
+  // building's (axis-aligned) footprint — this is accurate at any heading.
+  const CAR_HITBOX_RADIUS = 1.15; // roughly matches the car's visual half-width
+
+  function checkCollision(currentSpeedKmh) {
+    if (crashed) return;
+    if (Math.abs(speed) < 0.03) return; // too slow to count as a real impact
+
+    for (const b of buildings) {
+      const halfW = b.w / 2;
+      const halfD = b.d / 2;
+
+      // Closest point on the building's rectangular footprint to the car's center
+      const closestX = Math.max(b.x - halfW, Math.min(car.position.x, b.x + halfW));
+      const closestZ = Math.max(b.z - halfD, Math.min(car.position.z, b.z + halfD));
+
+      const dx = car.position.x - closestX;
+      const dz = car.position.z - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < CAR_HITBOX_RADIUS * CAR_HITBOX_RADIUS) {
+        triggerCrash(currentSpeedKmh);
+        return;
+      }
+    }
+  }
+
+  function triggerCrash(speedKmh) {
+    crashed = true;
+    crashSpeedKmh = Math.max(8, Math.round(speedKmh)); // floor so panel never reads a silly near-zero crash
+    speed = 0;
+
+    // Visual "damage": squash the body, darken it, tilt slightly
+    body.scale.set(0.78, 0.55, 0.7);
+    body.material.color.set(0x5a2318);
+    body.position.z += 0.35;
+
+    cabin.scale.set(0.7, 0.6, 0.65);
+    cabin.material.color.set(0x8a8378);
+    cabin.position.z += 0.3;
+
+    car.rotation.z = (Math.random() - 0.5) * 0.25;
+    car.rotation.x = 0.05;
+
+    speedValueEl.innerHTML = '0<span>km/j</span>';
+
+    crashButtonWrap.classList.add('visible');
+  }
+
+  function resetCar() {
+    crashed = false;
+    speed = 0;
+
+    body.scale.set(1, 1, 1);
+    body.material.color.set(0xe0432b);
+    body.position.set(0, 0.55, 0);
+
+    cabin.scale.set(1, 1, 1);
+    cabin.material.color.set(0xf4f0e8);
+    cabin.position.set(0, 1.12, -0.2);
+
+    car.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    car.position.set(0, 0, 15);
+
+    crashButtonWrap.classList.remove('visible');
+    document.getElementById('overlay').classList.remove('visible');
+  }
+
+  // ============================================================
+  // DATA PANEL — Newton's 3rd Law calculation
+  // ============================================================
+  const overlay = document.getElementById('overlay');
+  const crashButton = document.getElementById('crash-button');
+  const retryButton = document.getElementById('retry-button');
+
+  crashButton.addEventListener('click', () => {
+    const speedMs = crashSpeedKmh / 3.6; // km/h -> m/s
+    const force = Math.round((CAR_MASS_KG * speedMs) / COLLISION_TIME_S); // impulse-derived force, F = mΔv/Δt
+
+    document.getElementById('stat-speed').innerHTML = crashSpeedKmh + '<span>km/j</span>';
+    document.getElementById('stat-mass').innerHTML = CAR_MASS_KG + '<span>kg</span>';
+    document.getElementById('stat-force').innerHTML = force.toLocaleString('id-ID') + '<span>N</span>';
+
+    overlay.classList.add('visible');
+  });
+
+  retryButton.addEventListener('click', resetCar);
+
+  // ============================================================
+  // RESIZE
+  // ============================================================
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ============================================================
+  // MAIN LOOP
+  // ============================================================
+  function animate() {
+    requestAnimationFrame(animate);
+    updateCarPhysics();
+    updateCamera();
+    renderer.render(scene, camera);
+  }
+
+  // Initial camera snap so there's no jarring lerp-in on load
+  camera.position.set(0, 4.2, 15 + 8.5);
+  camera.lookAt(0, 1.1, 15);
+
+  animate();
+})();
+</script>
+
+</body>
+</html>
